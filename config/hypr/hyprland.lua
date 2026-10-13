@@ -197,6 +197,8 @@ hl.window_rule({
     float = true,
     size  = "900 640",
     move  = "monitor_w/2-450 monitor_h/2-320",
+    -- Assombrit le reste de l'écran ; un clic dessus ferme le centre (géré par Nexus).
+    dim_around = true,
 })
 -- Le launcher Nexus anime lui-même son panneau ; un fondu en plus le ferait saccader.
 hl.layer_rule({
