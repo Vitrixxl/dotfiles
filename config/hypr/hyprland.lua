@@ -8,7 +8,7 @@ local ctrl   = "SUPER + CTRL"
 local mctrl  = "SUPER + SHIFT + CTRL"
 
 local term   = "foot"
-local menu   = "nexus launcher" -- launcher intégré au shell
+local menu   = "qs ipc call island launcher" -- launcher de l'îlot (shell Dot, ~/.config/quickshell)
 local helper = "~/.local/bin/hypr-helper"
 
 local function key(mods, k) return mods .. " + " .. k end
@@ -24,9 +24,12 @@ local function directions(fn)
 end
 
 -- ── Moniteurs ────────────────────────────────────────────────────────────────
-hl.monitor({ output = "eDP-1", mode = "2560x1600@240", position = "0x0", scale = 1.25 })
-hl.monitor({ output = "HDMI-A-1", mode = "1920x1080@144", position = "auto-right", scale = 1 })
-hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1 })
+-- Chaque PC a sa copie de ce fichier (install.sh ne l'écrase pas) : y fixer ses écrans.
+hl.monitor({ output = "eDP-1", mode = "highrr", position = "0x0", scale = 1.25 })
+hl.monitor({ output = "HDMI-A-1", mode = "preferred", position = "auto-right", scale = 1.0 })
+hl.monitor({ output = "DP-1", mode = "preferred", position = "auto-right", scale = 1.0 }) -- USB-C
+hl.monitor({ output = "DP-2", mode = "preferred", position = "auto-right", scale = 1.0 }) -- USB-C
+hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1.25 })
 
 -- ── Environnement ────────────────────────────────────────────────────────────
 -- Les raccourcis héritent du PATH de Hyprland, pas de celui du shell interactif.
@@ -70,7 +73,10 @@ do
         end
         local address
         for _, candidate in ipairs(candidates) do
-            if alive(candidate) then address = candidate break end
+            if alive(candidate) then
+                address = candidate
+                break
+            end
         end
         if not address then
             address = candidates[1]
@@ -100,23 +106,19 @@ hl.config({
 })
 
 -- ── Démarrage ────────────────────────────────────────────────────────────────
--- Wallpaper vidéo : fichier déjà à la résolution de l'écran et à 30 fps, décodage
--- matériel, composition déléguée à Hyprland (dmabuf) et pause dès qu'une fenêtre
--- est maximisée ou plein écran. Sans ça l'iGPU monte à ~70 %.
-local mpv_opts = table.concat({
-    "no-audio",
-    "loop",
-    "panscan=1.0",
-    "hwdec=auto-safe",
-    "profile=fast",
-}, " ")
-
 hl.on("hyprland.start", function()
     -- Afficher le shell immédiatement ; les services se chargent en arrière-plan.
-    hl.exec_cmd("~/.local/bin/nexus-session")
+    -- Shell Dot (Quickshell), relancé s'il s'arrête : îlot, fond, notifications, verrouillage, captures.
+    hl.exec_cmd("~/.config/quickshell/bin/dot-shell")
+    -- Reçoit les partages du téléphone, sur le PC où c'est installé.
+    hl.exec_cmd("systemctl --user cat dot-drop >/dev/null 2>&1 && systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE && systemctl --user restart dot-drop")
+    -- Historique du presse-papiers pour Super+Shift+V.
+    hl.exec_cmd("wl-paste --type text --watch cliphist store")
+    hl.exec_cmd("wl-paste --type image --watch cliphist store")
     -- Avec systemd (Arch), pipewire est un service utilisateur : on ne le lance que sans systemd (Artix).
     hl.exec_cmd("[ -d /run/systemd/system ] || pipewire")
-    hl.exec_cmd(('jq -e \".wallpaper != null\" \"$HOME/.config/nexus/settings.json\" >/dev/null 2>&1 || mpvpaper -p -a MAX -o "%s" "*" "$HOME/Wallpapers/window-view-2560.mp4"'):format(mpv_opts))
+    -- Secret Service (libsecret) : sans lui, Electron (T3 Code…) n'a pas de stockage sécurisé.
+    hl.exec_cmd("gnome-keyring-daemon --start --components=secrets")
 end)
 
 -- ── Entrées ──────────────────────────────────────────────────────────────────
@@ -132,8 +134,14 @@ hl.config({
     },
 })
 
+-- La souris du téléphone (Télécommande) : il accélère déjà lui-même.
+hl.device({ name = "dot-remote-1", accel_profile = "flat", sensitivity = 0 })
+
 -- Gestes touchpad : balayage horizontal à 3 doigts = changer de workspace
 hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
+-- Vue d'ensemble Dot : 3 doigts vers le haut l'ouvrent, vers le bas la ferment.
+hl.gesture({ fingers = 3, direction = "up", action = function() hl.exec_cmd("qs ipc call overview open") end })
+hl.gesture({ fingers = 3, direction = "down", action = function() hl.exec_cmd("qs ipc call overview close") end })
 
 -- ── Apparence : espacements légers et coins arrondis ───────────────────────
 hl.config({
@@ -144,26 +152,46 @@ hl.config({
         layout      = "dwindle",
     },
     decoration = {
-        rounding = 12,
-        shadow   = { enabled = false },
-        blur     = { enabled = false },
+        -- Coins continus plutôt que des quarts de cercle.
+        rounding       = 16,
+        rounding_power = 2.6,
+        dim_around     = 0.18,
+        shadow         = {
+            enabled        = true,
+            range          = 34,
+            render_power   = 3,
+            color          = 0x66000000,
+            color_inactive = 0x38000000,
+            offset         = { 0, 10 },
+        },
+        -- Dot est opaque : pas de verre, donc pas de flou à payer.
+        blur           = { enabled = false },
     },
     animations = { enabled = true },
     dwindle    = { preserve_split = true },
     misc       = {
-        disable_hyprland_logo    = true,
-        disable_splash_rendering = true,
-        force_default_wallpaper  = 0,
+        disable_hyprland_logo      = true,
+        disable_splash_rendering   = true,
+        force_default_wallpaper    = 0,
+        -- Un locker planté peut être relancé (hyprlock depuis un TTY).
+        allow_session_lock_restore = true,
     },
 })
 
-hl.curve("quick", { type = "bezier", points = { { 0.2, 0.8 }, { 0.2, 1.0 } } })
-hl.animation({ leaf = "global", enabled = true, speed = 2, bezier = "quick" })
-hl.animation({ leaf = "windows", enabled = true, speed = 2, bezier = "quick", style = "popin 90%" })
-hl.animation({ leaf = "fade", enabled = true, speed = 1.5, bezier = "quick" })
-hl.animation({ leaf = "workspaces", enabled = true, speed = 2, bezier = "quick", style = "slide" })
+-- Rapide et sans rebond : on doit sentir la réponse, pas la regarder.
+hl.curve("settle", { type = "spring", mass = 1, stiffness = 420, damping = 42 })
+hl.curve("glide", { type = "bezier", points = { { 0.22, 1 }, { 0.36, 1 } } })
+hl.curve("leave", { type = "bezier", points = { { 0.4, 0 }, { 1, 1 } } })
+hl.animation({ leaf = "global", enabled = true, speed = 2, bezier = "glide" })
+hl.animation({ leaf = "windows", enabled = true, speed = 1.6, spring = "settle" })
+hl.animation({ leaf = "windowsIn", enabled = true, speed = 1.6, spring = "settle", style = "popin 96%" })
+hl.animation({ leaf = "windowsOut", enabled = true, speed = 0.8, bezier = "leave", style = "popin 97%" })
+hl.animation({ leaf = "fadeIn", enabled = true, speed = 1, bezier = "glide" })
+hl.animation({ leaf = "fadeOut", enabled = true, speed = 0.8, bezier = "glide" })
+hl.animation({ leaf = "fade", enabled = true, speed = 1.2, bezier = "glide" })
+hl.animation({ leaf = "workspaces", enabled = true, speed = 1.8, spring = "settle", style = "slide" })
 hl.animation({ leaf = "border", enabled = false })
-hl.animation({ leaf = "layers", enabled = true, speed = 1.5, bezier = "quick", style = "fade" })
+hl.animation({ leaf = "layers", enabled = true, speed = 1, bezier = "glide", style = "fade" })
 
 -- ── Règles de fenêtres ───────────────────────────────────────────────────────
 -- Les fenêtres flottantes ont des coins légèrement plus arrondis.
@@ -190,29 +218,11 @@ hl.window_rule({
     size  = "420 560",
     move  = "monitor_w/2-210 monitor_h/2-280",
 })
--- Centre de contrôle Nexus : fenêtre flottante détachée de la barre.
-hl.window_rule({
-    name  = "nexus-control-float",
-    match = { class = "^(io\\.github\\.vitrixxl\\.Nexus)$", title = "^(Nexus)$" },
-    float = true,
-    size  = "900 640",
-    move  = "monitor_w/2-450 monitor_h/2-320",
-    -- Assombrit le reste de l'écran ; un clic dessus ferme le centre (géré par Nexus).
-    dim_around = true,
-})
--- Le launcher Nexus anime lui-même son panneau ; un fondu en plus le ferait saccader.
-hl.layer_rule({
-    name    = "nexus-panel-no-anim",
-    match   = { namespace = "^nexus-panel$" },
-    no_anim = true,
-})
--- Capture d'écran Nexus : le sélecteur gère son propre fondu, et un fondu de
--- sortie d'Hyprland se retrouverait dans la capture en mode direct.
-hl.layer_rule({
-    name    = "nexus-screenshot-no-anim",
-    match   = { namespace = "^nexus-screenshot$" },
-    no_anim = true,
-})
+-- Surfaces Dot : elles s'animent elles-mêmes ; un fondu d'Hyprland en plus
+-- saccaderait, et se retrouverait dans les captures.
+for _, namespace in ipairs({ "dot-island", "dot-wallpaper", "dot-overview", "dot-screenshot" }) do
+    hl.layer_rule({ name = namespace .. "-no-anim", match = { namespace = "^" .. namespace .. "$" }, no_anim = true })
+end
 -- Spotify (web-app Brave) toujours sur le workspace S (11)
 hl.window_rule({
     name      = "spotify-ws",
@@ -226,14 +236,17 @@ hl.bind(key(mod, "Return"), run(term))
 hl.bind(key(mod, "D"), run(menu))
 hl.bind(key(mod, "Space"), run(menu))
 hl.bind(key(mod, "E"), run("thunar"))
-hl.bind(key(mod, "N"), run("nexus control")) -- centre de contrôle Nexus (dernière page)
-hl.bind(key(mod, "W"), run("nexus wifi")) -- ouvre directement la page Wi-Fi
-hl.bind("SUPER + ALT + N", run("nexus"))
-hl.bind("SUPER + ALT + B", run("nexus bluetooth"))
-hl.bind("SUPER + ALT + A", run("nexus sound"))
-hl.bind("SUPER + ALT + P", run("nexus power"))
-hl.bind("SUPER + ALT + L", run("nexus lock"))
-hl.bind(key(shift, "L"), run("nexus lock"))
+hl.bind(key(mod, "N"), run("qs ipc call island control")) -- centre de contrôle
+hl.bind(key(mod, "W"), run("qs ipc call island wifi"))    -- directement la page Wi-Fi
+hl.bind("SUPER + ALT + N", run("qs ipc call island control"))
+hl.bind("SUPER + ALT + B", run("qs ipc call island bluetooth"))
+hl.bind("SUPER + ALT + A", run("qs ipc call island sound"))
+hl.bind("SUPER + ALT + P", run("qs ipc call island power"))
+hl.bind(key(mod, "M"), run("qs ipc call island monitor")) -- moniteur : CPU, GPU, RAM
+hl.bind(key(mod, "P"), run("qs ipc call island packages")) -- yay : mettre à jour, installer, supprimer
+hl.bind("CTRL + SHIFT + Escape", run("qs ipc call island monitor"))
+hl.bind("SUPER + ALT + L", run("qs ipc call lock lock"))
+hl.bind(key(shift, "L"), run("qs ipc call lock lock"))
 hl.bind("SUPER + ALT + S", run("pkill orca || exec orca"), { locked = true })
 
 -- Média / luminosité (fonctionnent écran verrouillé)
@@ -246,11 +259,12 @@ hl.bind("XF86AudioMicMute", run("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"),
 for _, p in ipairs({ { "Play", "play-pause" }, { "Stop", "stop" }, { "Prev", "previous" }, { "Next", "next" } }) do
     hl.bind("XF86Audio" .. p[1], run("playerctl " .. p[2]), lock)
 end
-hl.bind("XF86MonBrightnessUp", run("brightnessctl --class=backlight set +10%"), lockrep)
-hl.bind("XF86MonBrightnessDown", run("brightnessctl --class=backlight set 10%-"), lockrep)
+hl.bind("XF86MonBrightnessUp", run("qs ipc call brightness up"), lockrep)
+hl.bind("XF86MonBrightnessDown", run("qs ipc call brightness down"), lockrep)
 
 -- Fenêtres
 hl.bind(key(mod, "C"), hl.dsp.window.close())
+hl.bind(key(mod, "Tab"), run("qs ipc call overview toggle"))
 -- hl.bind(key(mod, "O"), hl.dsp.layout("overview:toggle"))   -- nécessite le plugin hyprexpo
 
 -- Focus (niri : gauche/droite = colonnes, haut/bas = fenêtres de la colonne)
@@ -258,7 +272,7 @@ directions(function(k, dir) hl.bind(key(mod, k), hl.dsp.focus({ direction = dir 
 
 -- Déplacer (Shift+Bas/Haut : dans la colonne sinon vers le workspace suivant)
 directions(function(k, dir)
-    if k == "L" then return end -- Mod+Shift+L est réservé au verrouillage.
+    if k == "L" then return end -- Mod+Shift+L : verrouillage.
     if dir == "d" then
         hl.bind(key(shift, k), run(helper .. " move-or-ws down"))
     elseif dir == "u" then
@@ -314,7 +328,6 @@ hl.bind(key(mctrl, "R"), run(helper .. " preset height"))
 hl.bind(key(ctrl, "R"), run(helper .. " preset height reset"))
 hl.bind(key(mod, "F"), hl.dsp.window.fullscreen({ mode = "maximized" }))
 hl.bind(key(shift, "F"), hl.dsp.window.fullscreen({ mode = "fullscreen" }))
-hl.bind(key(mod, "M"), hl.dsp.window.fullscreen({ mode = "maximized" }))
 hl.bind(key(ctrl, "F"), hl.dsp.window.fullscreen({ mode = "maximized" }))
 hl.bind(key(ctrl, "C"), hl.dsp.window.center())
 
@@ -337,16 +350,16 @@ hl.bind(key(shift, "equal"), resize_pct(0, 0.1))
 
 -- Flottant
 hl.bind(key(mod, "V"), hl.dsp.window.float())
-hl.bind(key(shift, "V"), run(helper .. " swap-floating-focus"))
+hl.bind(key(shift, "V"), run("qs ipc call island clipboard"))
 
 -- Captures
--- Captures d'écran : sélecteur intégré au shell Nexus (re-presser annule).
-hl.bind("Print", run("nexus screenshot --live --save"))
-hl.bind("CTRL + Print", run("nexus screenshot screen --save"))
-hl.bind("ALT + Print", run("nexus screenshot window --save"))
-hl.bind(key(shift, "S"), run("nexus screenshot"))
--- Enregistrement : même sélecteur, re-presser (ou le bouton de la barre) arrête.
-hl.bind(key(shift, "R"), run("nexus screenshot --record"))
+-- Captures d'écran : sélecteur de Dot sur l'écran figé (re-presser annule).
+hl.bind("Print", run("qs ipc call shot take region true"))
+hl.bind("CTRL + Print", run("qs ipc call shot take screen true"))
+hl.bind("ALT + Print", run("qs ipc call shot take window true"))
+hl.bind(key(shift, "S"), run("qs ipc call shot take region false"))
+-- Enregistrement : même sélecteur, re-presser arrête (point rouge dans l'îlot).
+hl.bind(key(shift, "R"), run("qs ipc call shot take record true"))
 
 -- Passthrough (≈ toggle-keyboard-shortcuts-inhibit) : Mod+Escape pour entrer/sortir
 hl.bind(key(mod, "Escape"), hl.dsp.submap("passthrough"))
@@ -356,7 +369,7 @@ end)
 
 -- ── Session ──────────────────────────────────────────────────────────────────
 hl.bind(key(shift, "E"), hl.dsp.exit())
-hl.bind("CTRL + ALT + Delete", run("nexus power"))
+hl.bind("CTRL + ALT + Delete", run("qs ipc call island power"))
 -- dpms directement dans un bind = comportement indéfini (wiki) : passer par un timer.
 hl.bind(key(shift, "P"), function()
     hl.timer(function()

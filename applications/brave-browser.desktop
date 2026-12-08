@@ -108,7 +108,7 @@ Comment[zh_TW]=連線到網際網路
 StartupNotify=true
 StartupWMClass=brave-browser
 TryExec=brave
-Exec=/usr/bin/prime-run /opt/brave-bin/brave --ozone-platform=x11 --use-gl=angle --use-angle=gl %U
+Exec=/usr/bin/prime-run /opt/brave-bin/brave --ozone-platform=wayland --use-gl=angle --use-angle=gl %U
 Terminal=false
 Icon=brave-desktop
 Type=Application
@@ -168,7 +168,7 @@ Name[uk]=Нове вікно
 Name[vi]=Cửa sổ Mới
 Name[zh_CN]=新建窗口
 Name[zh_TW]=開新視窗
-Exec=/usr/bin/prime-run /opt/brave-bin/brave --ozone-platform=x11 --use-gl=angle --use-angle=gl
+Exec=/usr/bin/prime-run /opt/brave-bin/brave --ozone-platform=wayland --use-gl=angle --use-angle=gl
 
 [Desktop Action new-private-window]
 Name=New Incognito Window
@@ -220,4 +220,4 @@ Name[uk]=Нове вікно в режимі анонімного перегля
 Name[vi]=Cửa sổ ẩn danh mới
 Name[zh_CN]=新建隐身窗口
 Name[zh_TW]=新增無痕式視窗
-Exec=/usr/bin/prime-run /opt/brave-bin/brave --ozone-platform=x11 --use-gl=angle --use-angle=gl --incognito
+Exec=/usr/bin/prime-run /opt/brave-bin/brave --ozone-platform=wayland --use-gl=angle --use-angle=gl --incognito

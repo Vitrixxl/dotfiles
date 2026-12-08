@@ -5,18 +5,18 @@
 #   ./install.sh              tout faire
 #   ./install.sh --no-deps    ne pas installer de paquets
 #   ./install.sh --no-links   ne pas toucher aux symlinks
-#   ./install.sh --no-build   ne pas compiler ni installer Nexus
+#   ./install.sh --no-dot     ne pas installer le bureau Dot
 set -euo pipefail
 
 DOTFILES="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 BACKUP="$HOME/.dotfiles-backup/$(date +%Y%m%d-%H%M%S)"
-do_deps=1 do_links=1 do_build=1
+do_deps=1 do_links=1 do_dot=1
 
 for arg in "$@"; do
     case "$arg" in
         --no-deps)  do_deps=0 ;;
         --no-links) do_links=0 ;;
-        --no-build) do_build=0 ;;
+        --no-dot)   do_dot=0 ;;
         -h|--help)  sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Option inconnue : $arg" >&2; exit 2 ;;
     esac
@@ -27,28 +27,31 @@ warn() { printf '\033[1;33m!!\033[0m %s\n' "$*" >&2; }
 
 # ── Paquets ──────────────────────────────────────────────────────────────────
 # yay est installé en premier, puis il installe tout (dépôts et AUR).
-# Sur Arch, Brave, mpvpaper et les polices Geist viennent de l'AUR.
 # "a|b" : a s'il existe dans les dépôts (Arch), sinon b depuis l'AUR (Artix).
 PACKAGES=(
-    # Gestionnaire de connexion
-    ly
+    # Connexion : greetd affiche le greeter de Dot dans cage
+    greetd cage
     # Session Hyprland
-    hyprland hyprlock hyprtoolkit
+    hyprland hyprlock hyprtoolkit xorg-xwayland dbus polkit
     # Portails : partage d'écran sous Hyprland et sélecteur de fichiers GTK
     xdg-desktop-portal xdg-desktop-portal-hyprland xdg-desktop-portal-gtk
-    # Brave : rendu WebGL sur la RTX 3050 Ti, via PRIME et XWayland.
-    # nvidia-open correspond au noyau linux standard de cette machine.
-    brave-bin nvidia-open nvidia-utils nvidia-prime xorg-xwayland desktop-file-utils
-    # Terminal, shell, launcher, fichiers. Nexus sert lui-même les notifications ;
+    # Dot, le bureau : Quickshell, ses polices et ce qu'il pilote
+    quickshell ttf-material-symbols-variable otf-geist otf-geist-mono
+    networkmanager bluez bluez-utils upower power-profiles-daemon hyprsunset
+    grim slurp wl-clipboard cliphist wf-recorder xdg-terminal-exec
+    # La fenêtre Packages de Dot (yay) ; checkupdates vient de pacman-contrib
+    pacman-contrib python
+    # Navigateur
+    brave-bin desktop-file-utils
+    # Terminal, shell, launcher, fichiers. Dot sert lui-même les notifications ;
     # libnotify fournit notify-send et la bibliothèque qu'utilisent Electron et Brave.
-    foot fish fuzzel libnotify thunar btop fastfetch
+    foot fish fuzzel libnotify thunar btop fastfetch mpv
+    # Secret Service : les mots de passe des applis Electron
+    gnome-keyring
     # Audio, touches média, luminosité
     pipewire pipewire-pulse wireplumber playerctl brightnessctl
-    # Fond d'écran animé
-    mpv mpvpaper
-    # jq : hypr-helper et la config Hyprland ; wl-clipboard : captures d'écran Nexus ;
-    # wf-recorder : enregistrement d'écran (Nexus, Super+Shift+R) ; slurp pour niri-record
-    jq slurp wl-clipboard wf-recorder
+    # jq : hypr-helper
+    jq
     # Neovim : plugins (git), treesitter (tree-sitter-cli + gcc), LSP (ceux de Vue passent par bun)
     neovim git gcc tree-sitter-cli ripgrep fd
     go gopls "bun|bun-bin" "lua-language-server|lua-language-server-git"
@@ -56,23 +59,28 @@ PACKAGES=(
     docker docker-compose docker-buildx
     # Agents de code : Claude Code, Codex CLI et T3 Code (AUR)
     claude-code openai-codex-bin t3code-bin
-    # Discord : Equibop (AUR), ses couleurs suivent le thème Nexus via QuickCSS
+    # Discord : Equibop (AUR)
     "equibop|equibop-bin"
-    # Steam et pilotes Vulkan/OpenGL 32 bits (dépôt lib32 sur Artix, multilib sur Arch)
-    steam lib32-nvidia-utils lib32-vulkan-intel
-    # Compilation de Nexus (PAM pour son écran de verrouillage, dbus pour dbus-daemon/dbus-send)
-    rust pkgconf gtk4 pam dbus
-    # Nexus : NetworkManager pilote le Wi-Fi (cf. setup_network) ; polkit laisse le
-    # groupe wheel enregistrer des réseaux. gtk4-layer-shell fournit aussi
-    # gtk4-session-lock (écran de verrouillage).
-    networkmanager gtk4-layer-shell swaybg bluez bluez-utils libpulse polkit
-    # Pilote Vulkan de l’iGPU
-    vulkan-intel
-    # Curseur Bibata Modern Classic (AUR), thème GTK adw-gtk3 que Nexus recolore
-    # avec les couleurs du wallpaper (applis GTK et Brave en mode GTK), icônes, polices
+    # Steam (dépôt lib32 sur Artix, multilib sur Arch)
+    steam
+    # Curseur Bibata Modern Classic (AUR), thème GTK adw-gtk3, icônes, polices
     bibata-cursor-theme-bin adw-gtk-theme adwaita-icon-theme adwaita-fonts
-    otf-geist otf-geist-mono
+    noto-fonts noto-fonts-emoji
 )
+
+# Pilotes selon les cartes graphiques du PC (constructeur PCI des classes 0x03…).
+# nvidia-open correspond au noyau linux standard.
+has_gpu() {                               # has_gpu <constructeur>
+    local d
+    for d in /sys/bus/pci/devices/*; do
+        [[ "$(<"$d/class")" = 0x03* && "$(<"$d/vendor")" = "$1" ]] && return 0
+    done
+    return 1
+}
+NVIDIA=0x10de INTEL=0x8086 AMD=0x1002
+has_gpu $NVIDIA && PACKAGES+=(nvidia-open nvidia-utils nvidia-prime lib32-nvidia-utils)
+has_gpu $INTEL  && PACKAGES+=(vulkan-intel lib32-vulkan-intel)
+has_gpu $AMD    && PACKAGES+=(vulkan-radeon lib32-vulkan-radeon)
 
 ensure_yay() {
     command -v yay >/dev/null && return
@@ -109,8 +117,6 @@ install_deps() {
         name="${entry%%|*}"; fallback="${entry##*|}"
         if pacman -Qq "$name" >/dev/null 2>&1 || pacman -Qq "$fallback" >/dev/null 2>&1; then
             continue                                   # déjà installé
-        elif [ "$name" = rust ] && command -v cargo >/dev/null; then
-            continue                                   # rustup déjà en place
         elif [ "$name" = bun ] && command -v bun >/dev/null; then
             continue
         elif [ "$name" = claude-code ] && command -v claude >/dev/null; then
@@ -177,42 +183,17 @@ setup_audio() {
         || warn "Services pipewire non activés (pas de session utilisateur ?)."
 }
 
-# ── Gestionnaire de connexion ────────────────────────────────────────────────
-setup_ly() {
-    if ! has_systemd; then
-        warn "Ly : active le service avec le système d'init de ta distribution."
-        return 0
-    fi
-    if ! systemctl cat ly@tty2.service >/dev/null 2>&1; then
-        warn "Service ly@tty2.service introuvable : Ly non activé."
-        return 0
-    fi
-
-    local current_dm
-    current_dm="$(readlink -f /etc/systemd/system/display-manager.service 2>/dev/null || true)"
-    info "Activation de Ly sur tty2 au prochain démarrage"
-    # Sans --now : la session en cours reste ouverte.
-    sudo systemctl enable ly@tty2.service \
-        || { warn "Ly non activé."; return 0; }
-    if [ -f "$current_dm" ] && [ "${current_dm##*/}" != 'ly@.service' ]; then
-        sudo systemctl disable "${current_dm##*/}" \
-            || warn "Ancien gestionnaire de connexion non désactivé : ${current_dm##*/}."
-    fi
-    sudo systemctl disable getty@tty2.service \
-        || warn "getty@tty2.service non désactivé."
-}
-
 # ── Réseau ───────────────────────────────────────────────────────────────────
-# Nexus pilote le Wi-Fi par NetworkManager. Un autre gestionnaire se disputerait
+# Dot pilote le Wi-Fi par NetworkManager. Un autre gestionnaire se disputerait
 # l'interface : il est désactivé. Celui qui tourne encore garde la connexion
-# jusqu'au redémarrage, le temps de cloner Nexus.
+# jusqu'au redémarrage, le temps de finir l'installation.
 OTHER_NETWORK_UNITS=(connman.service iwd.service dhcpcd.service
     systemd-networkd.service systemd-networkd.socket)
 
 setup_network() {
     local user="${SUDO_USER:-${USER:-$(id -un)}}"
     if ! id -nG "$user" | tr ' ' '\n' | grep -qx wheel; then
-        warn "$user n'est pas dans le groupe wheel : Nexus ne pourra pas enregistrer de réseau Wi-Fi (sudo usermod -aG wheel $user)."
+        warn "$user n'est pas dans le groupe wheel : Dot ne pourra pas enregistrer de réseau Wi-Fi (sudo usermod -aG wheel $user)."
     fi
     if ! has_systemd; then
         warn "NetworkManager : active son service avec le système d'init de ta distribution et arrête ConnMan."
@@ -236,8 +217,15 @@ setup_network() {
         sudo systemctl enable --now NetworkManager.service || warn "NetworkManager non activé."
     fi
     if [ ${#running[@]} -gt 0 ]; then
-        warn "${running[*]} gère encore le réseau : redémarre pour passer à NetworkManager (Wi-Fi de Nexus)."
+        warn "${running[*]} gère encore le réseau : redémarre pour passer à NetworkManager (Wi-Fi de Dot)."
     fi
+}
+
+# ── Bluetooth, profils d'énergie ─────────────────────────────────────────────
+setup_services() {
+    has_systemd || { warn "Active bluetooth et power-profiles-daemon avec le système d'init de ta distribution."; return 0; }
+    sudo systemctl enable --now bluetooth.service power-profiles-daemon.service \
+        || warn "Bluetooth ou profils d'énergie non activés."
 }
 
 # ── Docker ───────────────────────────────────────────────────────────────────
@@ -267,13 +255,13 @@ setup_docker() {
     fi
 }
 
-# ── Curseur ──────────────────────────────────────────────────────────────────
+# ── Curseur et thème ──────────────────────────────────────────────────────────────────
 # Hyprland le reçoit par XCURSOR_THEME (config/hypr/hyprland.lua) et GTK par
 # settings.ini ; ce thème par défaut couvre XWayland et les autres applis.
 CURSOR_THEME=Bibata-Modern-Classic
 CURSOR_SIZE=24
 
-setup_cursor() {
+setup_theme() {
     local index="$HOME/.icons/default/index.theme"
     if ! grep -qx "Inherits=$CURSOR_THEME" "$index" 2>/dev/null; then
         info "Curseur par défaut : $CURSOR_THEME"
@@ -285,7 +273,9 @@ setup_cursor() {
     if command -v gsettings >/dev/null; then
         gsettings set org.gnome.desktop.interface cursor-theme "$CURSOR_THEME" 2>/dev/null \
             && gsettings set org.gnome.desktop.interface cursor-size "$CURSOR_SIZE" 2>/dev/null \
-            || warn "Curseur non appliqué dans GSettings (pas de session ?)."
+            && gsettings set org.gnome.desktop.interface color-scheme prefer-dark 2>/dev/null \
+            && gsettings set org.gnome.desktop.interface gtk-theme adw-gtk3-dark 2>/dev/null \
+            || warn "Thème non appliqué dans GSettings (pas de session ?)."
     fi
 }
 
@@ -337,9 +327,9 @@ install_links() {
             for source in "$d"/*; do
                 target="$HOME/.config/hypr/$(basename "$source")"
                 if [ -L "$target" ]; then
-                    cp -L "$target" "$target.nexus-copy"
+                    cp -L "$target" "$target.copy"
                     rm "$target"
-                    mv "$target.nexus-copy" "$target"
+                    mv "$target.copy" "$target"
                 elif [ ! -e "$target" ]; then
                     cp -a "$source" "$target"
                 fi
@@ -353,6 +343,8 @@ install_links() {
         link "$d" "$HOME/.local/bin/$(basename "$d")"
     done
     for d in "$DOTFILES"/applications/*.desktop; do
+        # Ce lanceur passe par prime-run : sans carte NVIDIA, celui du paquet suffit.
+        [ "$(basename "$d")" = brave-browser.desktop ] && ! has_gpu $NVIDIA && continue
         link "$d" "$HOME/.local/share/applications/$(basename "$d")"
     done
     if command -v update-desktop-database >/dev/null; then
@@ -361,34 +353,50 @@ install_links() {
     fi
 }
 
-# ── Nexus (Rust + GTK, dépôt séparé) ─────────────────────────────────────────
-NEXUS_REPO="https://github.com/Vitrixxl/nexus.git"
-install_nexus() {
-    local dir="${NEXUS_SOURCE:-$HOME/.local/src/nexus}"
+# ── Dot (Quickshell, dépôt séparé) ───────────────────────────────────────────
+DOT_REPO="https://github.com/Vitrixxl/dot.git"
+install_dot() {
+    local dir="$HOME/.config/quickshell"
     if [ -d "$dir/.git" ]; then
-        git -C "$dir" pull --ff-only --quiet || warn "Nexus : version locale conservée."
+        git -C "$dir" pull --ff-only --quiet || warn "Dot : version locale conservée."
+    elif [ -e "$dir" ]; then
+        warn "$dir existe déjà et ne vient pas du dépôt Dot : conservé, greeter non installé."
+        return 0
     else
-        mkdir -p "$(dirname "$dir")"
-        git clone --depth 1 "$NEXUS_REPO" "$dir"
+        info "Dot : clonage dans $dir"
+        git clone --quiet "$DOT_REPO" "$dir"
     fi
-    info "Compilation et installation de Nexus"
-    (cd "$dir" && ./install.sh)
-    command -v nmcli >/dev/null || warn "Le Wi-Fi de Nexus nécessite NetworkManager."
+
+    if ! command -v greetd >/dev/null || ! command -v cage >/dev/null || ! command -v qs >/dev/null; then
+        warn "greetd, cage ou quickshell manquant : greeter non installé. Relance ce script une fois le paquet installé."
+        return 0
+    fi
+    info "Greeter Dot"
+    sudo "$dir/greeter/install.sh"
+    if has_systemd; then
+        # --force : prend la place de l'ancien gestionnaire de connexion. Sans --now : la session reste ouverte.
+        sudo systemctl enable --force greetd.service || warn "greetd non activé."
+        sudo systemctl set-default graphical.target >/dev/null
+    else
+        warn "greetd : active le service avec le système d'init de ta distribution."
+    fi
 }
 
-[ "$do_deps"  = 1 ] && { install_deps; setup_audio; setup_network; setup_ly; setup_docker; }
-[ "$do_links" = 1 ] && { install_links; setup_cursor; }
-[ "$do_build" = 1 ] && install_nexus
+[ "$do_deps"  = 1 ] && { install_deps; setup_audio; setup_network; setup_services; setup_docker; }
+[ "$do_links" = 1 ] && { install_links; setup_theme; }
+[ "$do_dot"   = 1 ] && install_dot
 
-if [ "$do_deps" = 1 ]; then
+if [ "$do_deps" = 1 ] && has_gpu $NVIDIA; then
     info "NVIDIA : après la première installation du pilote, redémarre puis vérifie nvidia-smi."
 fi
 
 # ── Rappels ──────────────────────────────────────────────────────────────────
 echo
-[ -f "$HOME/Wallpapers/window-view-2560.mp4" ] || warn "Fond d'écran absent : ~/Wallpapers/window-view-2560.mp4 (lancé par mpvpaper)."
 case "$(getent passwd "$USER" | cut -d: -f7)" in
     */fish) ;;
-    *) warn "Shell de login différent de fish : chsh -s $(command -v fish || echo /usr/bin/fish)" ;;
+    *) if command -v fish >/dev/null; then
+           info "Shell de login : fish"
+           sudo chsh -s "$(command -v fish)" "$USER" || warn "Shell de login inchangé : chsh -s /usr/bin/fish"
+       fi ;;
 esac
-info "Terminé. Les plugins Neovim s'installent au premier lancement de nvim."
+info "Terminé : redémarre pour arriver sur Dot. Les plugins Neovim s'installent au premier lancement de nvim."
