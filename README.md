@@ -1,6 +1,6 @@
 # dotfiles
 
-Mes configs : Hyprland, [Dot](https://github.com/Vitrixxl/dot), Neovim, foot, fish, btop, GTK, Thunar, pipewire.
+Mes configs : Hyprland, [Dot](https://github.com/Vitrixxl/dot-rs), Neovim, foot, fish, btop, GTK, Thunar, pipewire.
 Les fichiers vivent ici, `~/.config` pointe dessus par symlink, sauf Hyprland : chaque PC garde sa propre copie (écrans, etc.).
 
 ## Installation
@@ -8,17 +8,16 @@ Les fichiers vivent ici, `~/.config` pointe dessus par symlink, sauf Hyprland : 
 Sur un Arch tout juste installé (avec ton utilisateur dans le groupe `wheel`) :
 
 ```sh
-sudo pacman -Sy --needed git
-git clone https://github.com/Vitrixxl/dotfiles.git ~/dotfiles
-~/dotfiles/install.sh
+sudo pacman -Syu --needed git && git clone https://github.com/Vitrixxl/dotfiles.git ~/dotfiles && ~/dotfiles/install.sh
 ```
 
-Redémarre : le PC s'ouvre sur le greeter de Dot, puis sur le bureau.
+Il faut rester à côté : le script demande le mot de passe sudo, des confirmations, et la connexion à GitHub.
+Ensuite, redémarre : le PC s'ouvre sur le greeter de Dot, puis sur le bureau.
 
 Le script cible Arch Linux et fonctionne aussi sur Artix. Il installe `yay`, puis toutes les dépendances avec `yay`,
-dont les pilotes graphiques du PC (NVIDIA, Intel ou AMD). Il pose ensuite les symlinks et clone
-[Dot](https://github.com/Vitrixxl/dot), le bureau, dans `~/.config/quickshell`. Les liens qui pointent vers des
-fichiers retirés du dépôt sont supprimés. Un fichier déjà présent est déplacé dans `~/.dotfiles-backup/`,
+dont les pilotes graphiques du PC (NVIDIA, Intel ou AMD). Il pose ensuite les symlinks, puis clone
+[Dot](https://github.com/Vitrixxl/dot-rs), le bureau, dans `~/.local/src/dot-rs` et le compile. Les liens qui pointent
+vers des fichiers retirés du dépôt sont supprimés. Un fichier déjà présent est déplacé dans `~/.dotfiles-backup/`,
 jamais écrasé. Le script peut être relancé sans risque.
 
 Sur un système avec systemd, la config `pipewire` du repo n'est pas liée : le script active les
@@ -49,15 +48,38 @@ Pour Steam, le script active le dépôt 32 bits dans `/etc/pacman.conf` s'il est
 `[lib32]` sur Artix, `[multilib]` sur Arch (sauvegarde dans `/etc/pacman.conf.bak`,
 puis `pacman -Syu`). Il installe ensuite `steam` et le pilote 32 bits de la carte graphique.
 
-Options : `--no-deps`, `--no-links`, `--no-dot`.
+Avec une connexion à GitHub (`gh auth login`, proposée pendant l'installation), il installe aussi deux dépôts privés :
+dot-drop (partage, notes et télécommande avec le téléphone) et rdock (conteneurs). Sans elle, il les saute.
+
+Les applis du quotidien (la liste `APPS` d'`install.sh`) viennent en dernier. Un paquet AUR qui ne s'installe pas est
+signalé à la fin de sa liste et ne bloque pas les autres.
+
+Options : `--no-deps`, `--no-links`, `--no-apps`, `--no-dot`, `--no-private`.
+
+### À copier soi-même
+
+Rien de personnel n'est dans ce dépôt public. Depuis l'ancien PC, selon les besoins :
+
+- `~/.local/share/dot-drop` : l'identité du PC pour le téléphone, **avant** l'installation ; sinon il faut réinstaller les apps du téléphone.
+- `~/Documents/Notes`, `~/Wallpapers`, `~/.local/state/dot/home.json` (la disposition de l'accueil).
+- `~/.ssh` ; les comptes (Brave, Spotify, Claude, `tailscale up`…) se reconnectent à la main.
+
+Ne sont pas faits non plus : le logo de démarrage (plymouth) et les réglages d'écran, à fixer dans `~/.config/hypr/hyprland.lua`.
+
+### Un PC installé avec l'ancien Dot (Quickshell)
+
+Sa config Hyprland est conservée, donc il garde l'ancien bureau. Pour passer au nouveau, après `git pull` et `install.sh` :
+`cp ~/dotfiles/config/hypr/hyprland.lua ~/.config/hypr/`, puis se reconnecter.
 
 ## Dot, le bureau
 
 - `Super+Space` ou `Super+D` : lanceur.
 - `Super+N` : centre de contrôle ; `Super+W` : Wi-Fi ; `Super+Alt+B` : Bluetooth ; `Super+Alt+A` : son.
+- `Super+E` : Files ; Notes et Agenda sont dans le lanceur.
 - `Super+P` : Packages, une fenêtre pour yay. Tout mettre à jour avec un seul mot de passe, chercher, installer, supprimer.
 - `Super+M` : moniteur ; `Super+Tab` : vue d'ensemble ; `Super+Shift+V` : presse-papiers.
 - `Super+Shift+S` : capture ; `Impr` l'enregistre aussi dans `~/Pictures/screenshots` ; `Super+Shift+R` : enregistrement vidéo.
+- `Super+Shift+H` : montre l'écran à Claude, qui répond en notification (`bin/screen-claude`).
 - `Super+Shift+L` : verrouiller ; `Super+Alt+P` ou `Ctrl+Alt+Suppr` : éteindre, redémarrer, mettre en veille.
 
 Dot pilote le Wi-Fi par NetworkManager : le script l'active et désactive ConnMan, iwd, dhcpcd et systemd-networkd.

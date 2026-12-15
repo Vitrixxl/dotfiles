@@ -8,7 +8,7 @@ local ctrl   = "SUPER + CTRL"
 local mctrl  = "SUPER + SHIFT + CTRL"
 
 local term   = "foot"
-local menu   = "qs ipc call island launcher" -- launcher de l'îlot (shell Dot, ~/.config/quickshell)
+local menu   = "dotsh ipc call island launcher" -- launcher de l'îlot (shell Dot, ~/.local/src/dot-rs)
 local helper = "~/.local/bin/hypr-helper"
 
 local function key(mods, k) return mods .. " + " .. k end
@@ -108,8 +108,8 @@ hl.config({
 -- ── Démarrage ────────────────────────────────────────────────────────────────
 hl.on("hyprland.start", function()
     -- Afficher le shell immédiatement ; les services se chargent en arrière-plan.
-    -- Shell Dot (Quickshell), relancé s'il s'arrête : îlot, fond, notifications, verrouillage, captures.
-    hl.exec_cmd("~/.config/quickshell/bin/dot-shell")
+    -- Shell Dot, relancé s'il s'arrête : îlot, fond, notifications, verrouillage, captures.
+    hl.exec_cmd("~/.local/bin/dot-shell")
     -- Reçoit les partages du téléphone, sur le PC où c'est installé.
     hl.exec_cmd("systemctl --user cat dot-drop >/dev/null 2>&1 && systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE && systemctl --user restart dot-drop")
     -- Historique du presse-papiers pour Super+Shift+V.
@@ -140,8 +140,8 @@ hl.device({ name = "dot-remote-1", accel_profile = "flat", sensitivity = 0 })
 -- Gestes touchpad : balayage horizontal à 3 doigts = changer de workspace
 hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
 -- Vue d'ensemble Dot : 3 doigts vers le haut l'ouvrent, vers le bas la ferment.
-hl.gesture({ fingers = 3, direction = "up", action = function() hl.exec_cmd("qs ipc call overview open") end })
-hl.gesture({ fingers = 3, direction = "down", action = function() hl.exec_cmd("qs ipc call overview close") end })
+hl.gesture({ fingers = 3, direction = "up", action = function() hl.exec_cmd("dotsh ipc call overview open") end })
+hl.gesture({ fingers = 3, direction = "down", action = function() hl.exec_cmd("dotsh ipc call overview close") end })
 
 -- ── Apparence : espacements légers et coins arrondis ───────────────────────
 hl.config({
@@ -235,18 +235,18 @@ hl.window_rule({
 hl.bind(key(mod, "Return"), run(term))
 hl.bind(key(mod, "D"), run(menu))
 hl.bind(key(mod, "Space"), run(menu))
-hl.bind(key(mod, "E"), run("thunar"))
-hl.bind(key(mod, "N"), run("qs ipc call island control")) -- centre de contrôle
-hl.bind(key(mod, "W"), run("qs ipc call island wifi"))    -- directement la page Wi-Fi
-hl.bind("SUPER + ALT + N", run("qs ipc call island control"))
-hl.bind("SUPER + ALT + B", run("qs ipc call island bluetooth"))
-hl.bind("SUPER + ALT + A", run("qs ipc call island sound"))
-hl.bind("SUPER + ALT + P", run("qs ipc call island power"))
-hl.bind(key(mod, "M"), run("qs ipc call island monitor")) -- moniteur : CPU, GPU, RAM
-hl.bind(key(mod, "P"), run("qs ipc call island packages")) -- yay : mettre à jour, installer, supprimer
-hl.bind("CTRL + SHIFT + Escape", run("qs ipc call island monitor"))
-hl.bind("SUPER + ALT + L", run("qs ipc call lock lock"))
-hl.bind(key(shift, "L"), run("qs ipc call lock lock"))
+hl.bind(key(mod, "E"), run("dotsh ipc call island files")) -- fichiers (Thunar : thunar)
+hl.bind(key(mod, "N"), run("dotsh ipc call island control")) -- centre de contrôle
+hl.bind(key(mod, "W"), run("dotsh ipc call island wifi"))    -- directement la page Wi-Fi
+hl.bind("SUPER + ALT + N", run("dotsh ipc call island control"))
+hl.bind("SUPER + ALT + B", run("dotsh ipc call island bluetooth"))
+hl.bind("SUPER + ALT + A", run("dotsh ipc call island sound"))
+hl.bind("SUPER + ALT + P", run("dotsh ipc call island power"))
+hl.bind(key(mod, "P"), run("dotsh ipc call island packages")) -- yay : mettre à jour, installer, supprimer
+hl.bind(key(mod, "M"), run("dotsh ipc call island monitor")) -- moniteur : CPU, GPU, RAM
+hl.bind("CTRL + SHIFT + Escape", run("dotsh ipc call island monitor"))
+hl.bind("SUPER + ALT + L", run("dotsh ipc call lock lock"))
+hl.bind(key(shift, "L"), run("dotsh ipc call lock lock"))
 hl.bind("SUPER + ALT + S", run("pkill orca || exec orca"), { locked = true })
 
 -- Média / luminosité (fonctionnent écran verrouillé)
@@ -259,12 +259,12 @@ hl.bind("XF86AudioMicMute", run("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"),
 for _, p in ipairs({ { "Play", "play-pause" }, { "Stop", "stop" }, { "Prev", "previous" }, { "Next", "next" } }) do
     hl.bind("XF86Audio" .. p[1], run("playerctl " .. p[2]), lock)
 end
-hl.bind("XF86MonBrightnessUp", run("qs ipc call brightness up"), lockrep)
-hl.bind("XF86MonBrightnessDown", run("qs ipc call brightness down"), lockrep)
+hl.bind("XF86MonBrightnessUp", run("dotsh ipc call brightness up"), lockrep)
+hl.bind("XF86MonBrightnessDown", run("dotsh ipc call brightness down"), lockrep)
 
 -- Fenêtres
 hl.bind(key(mod, "C"), hl.dsp.window.close())
-hl.bind(key(mod, "Tab"), run("qs ipc call overview toggle"))
+hl.bind(key(mod, "Tab"), run("dotsh ipc call overview toggle"))
 -- hl.bind(key(mod, "O"), hl.dsp.layout("overview:toggle"))   -- nécessite le plugin hyprexpo
 
 -- Focus (niri : gauche/droite = colonnes, haut/bas = fenêtres de la colonne)
@@ -272,7 +272,7 @@ directions(function(k, dir) hl.bind(key(mod, k), hl.dsp.focus({ direction = dir 
 
 -- Déplacer (Shift+Bas/Haut : dans la colonne sinon vers le workspace suivant)
 directions(function(k, dir)
-    if k == "L" then return end -- Mod+Shift+L : verrouillage.
+    if k == "L" or k == "H" then return end -- Mod+Shift+L : verrouillage, Mod+Shift+H : screen-claude.
     if dir == "d" then
         hl.bind(key(shift, k), run(helper .. " move-or-ws down"))
     elseif dir == "u" then
@@ -350,16 +350,20 @@ hl.bind(key(shift, "equal"), resize_pct(0, 0.1))
 
 -- Flottant
 hl.bind(key(mod, "V"), hl.dsp.window.float())
-hl.bind(key(shift, "V"), run("qs ipc call island clipboard"))
+hl.bind(key(shift, "V"), run("dotsh ipc call island clipboard"))
 
 -- Captures
 -- Captures d'écran : sélecteur de Dot sur l'écran figé (re-presser annule).
-hl.bind("Print", run("qs ipc call shot take region true"))
-hl.bind("CTRL + Print", run("qs ipc call shot take screen true"))
-hl.bind("ALT + Print", run("qs ipc call shot take window true"))
-hl.bind(key(shift, "S"), run("qs ipc call shot take region false"))
+hl.bind("Print", run("dotsh ipc call shot take region true"))
+hl.bind("CTRL + Print", run("dotsh ipc call shot take screen true"))
+hl.bind("ALT + Print", run("dotsh ipc call shot take window true"))
+hl.bind(key(shift, "S"), run("dotsh ipc call shot take region false"))
+hl.bind(key(shift, "H"), run("~/.local/bin/screen-claude"))       -- screen → Claude → notes.md (+ clipboard)
+hl.bind(key(shift, "C"), run("~/.local/bin/screen-claude ctx"))   -- screen → notes.md seulement (contexte)
+hl.bind(key(shift, "X"), run("~/.local/bin/screen-claude clean")) -- efface notes.md (contexte)
+hl.bind(key(shift, "O"), run("~/.local/bin/screen-claude kill"))  -- tue tous les claude -p
 -- Enregistrement : même sélecteur, re-presser arrête (point rouge dans l'îlot).
-hl.bind(key(shift, "R"), run("qs ipc call shot take record true"))
+hl.bind(key(shift, "R"), run("dotsh ipc call shot take record true"))
 
 -- Passthrough (≈ toggle-keyboard-shortcuts-inhibit) : Mod+Escape pour entrer/sortir
 hl.bind(key(mod, "Escape"), hl.dsp.submap("passthrough"))
@@ -369,7 +373,7 @@ end)
 
 -- ── Session ──────────────────────────────────────────────────────────────────
 hl.bind(key(shift, "E"), hl.dsp.exit())
-hl.bind("CTRL + ALT + Delete", run("qs ipc call island power"))
+hl.bind("CTRL + ALT + Delete", run("dotsh ipc call island power"))
 -- dpms directement dans un bind = comportement indéfini (wiki) : passer par un timer.
 hl.bind(key(shift, "P"), function()
     hl.timer(function()

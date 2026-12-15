@@ -5,19 +5,23 @@
 #   ./install.sh              tout faire
 #   ./install.sh --no-deps    ne pas installer de paquets
 #   ./install.sh --no-links   ne pas toucher aux symlinks
+#   ./install.sh --no-apps    seulement le bureau, sans les applis en plus (APPS)
 #   ./install.sh --no-dot     ne pas installer le bureau Dot
+#   ./install.sh --no-private ne pas installer dot-drop et rdock (dépôts privés)
 set -euo pipefail
 
 DOTFILES="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 BACKUP="$HOME/.dotfiles-backup/$(date +%Y%m%d-%H%M%S)"
-do_deps=1 do_links=1 do_dot=1
+do_deps=1 do_links=1 do_apps=1 do_dot=1 do_private=1
 
 for arg in "$@"; do
     case "$arg" in
         --no-deps)  do_deps=0 ;;
         --no-links) do_links=0 ;;
+        --no-apps)  do_apps=0 ;;
         --no-dot)   do_dot=0 ;;
-        -h|--help)  sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --no-private) do_private=0 ;;
+        -h|--help)  sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Option inconnue : $arg" >&2; exit 2 ;;
     esac
 done
@@ -35,12 +39,12 @@ PACKAGES=(
     hyprland hyprlock hyprtoolkit xorg-xwayland dbus polkit
     # Portails : partage d'écran sous Hyprland et sélecteur de fichiers GTK
     xdg-desktop-portal xdg-desktop-portal-hyprland xdg-desktop-portal-gtk
-    # Dot, le bureau : Quickshell, ses polices et ce qu'il pilote
-    quickshell ttf-material-symbols-variable otf-geist otf-geist-mono
+    # Dot, le bureau : de quoi le compiler, ses polices et ce qu'il pilote
+    rust pkgconf fontconfig libxkbcommon pam otf-geist otf-geist-mono
     networkmanager bluez bluez-utils upower power-profiles-daemon hyprsunset
-    grim slurp wl-clipboard cliphist wf-recorder xdg-terminal-exec
-    # La fenêtre Packages de Dot (yay) ; checkupdates vient de pacman-contrib
-    pacman-contrib python
+    grim slurp wl-clipboard cliphist wf-recorder xdg-terminal-exec xdg-user-dirs sound-theme-freedesktop
+    # Ses fenêtres Packages (yay ; checkupdates vient de pacman-contrib), Files et Notes
+    pacman-contrib python fd glib2
     # Navigateur
     brave-bin desktop-file-utils
     # Terminal, shell, launcher, fichiers. Dot sert lui-même les notifications ;
@@ -48,8 +52,12 @@ PACKAGES=(
     foot fish fuzzel libnotify thunar btop fastfetch mpv
     # Secret Service : les mots de passe des applis Electron
     gnome-keyring
+    # Téléphone (dot-drop) : souris et clavier à distance (la règle uinput vient d'ydotool) ; rdock : le réseau
+    ydotool wtype openssl passt iproute2
+    # gh : se connecter à GitHub, pour les dépôts privés
+    github-cli openssh rsync
     # Audio, touches média, luminosité
-    pipewire pipewire-pulse wireplumber playerctl brightnessctl
+    pipewire pipewire-audio pipewire-alsa pipewire-jack pipewire-pulse libpulse wireplumber playerctl brightnessctl
     # jq : hypr-helper
     jq
     # Neovim : plugins (git), treesitter (tree-sitter-cli + gcc), LSP (ceux de Vue passent par bun)
@@ -58,14 +66,28 @@ PACKAGES=(
     # Conteneurs : moteur Docker, Compose et Buildx
     docker docker-compose docker-buildx
     # Agents de code : Claude Code, Codex CLI et T3 Code (AUR)
-    claude-code openai-codex-bin t3code-bin
+    claude-code openai-codex-bin "t3code-bin|t3code-nightly-bin"
     # Discord : Equibop (AUR)
     "equibop|equibop-bin"
     # Steam (dépôt lib32 sur Artix, multilib sur Arch)
     steam
     # Curseur Bibata Modern Classic (AUR), thème GTK adw-gtk3, icônes, polices
     bibata-cursor-theme-bin adw-gtk-theme adwaita-icon-theme adwaita-fonts
-    noto-fonts noto-fonts-emoji
+    noto-fonts noto-fonts-cjk noto-fonts-emoji ttf-dejavu ttf-liberation
+)
+
+# Les applis : installées après le bureau, pour qu'aucune ne le bloque.
+APPS=(
+    # Quotidien
+    spotify claude-desktop elecwhat-bin stremio-bin chromium
+    # Image, son, vidéo
+    gimp kdenlive audacity obs-studio droidcam droidcam-obs-plugin
+    # Fichiers : miniatures, clés USB, iPhone, mots de passe, son
+    ffmpegthumbnailer tumbler ntfs-3g exfatprogs ifuse usbmuxd seahorse pavucontrol
+    # Réseau et terminal
+    tailscale cloudflared nmap tmux vim ncdu dust kiri
+    # Développement
+    dotnet-sdk zig musl rust-musl rust-aarch64-musl rust-wasm webkit2gtk-4.1 python-gobject
 )
 
 # Pilotes selon les cartes graphiques du PC (constructeur PCI des classes 0x03…).
@@ -79,8 +101,14 @@ has_gpu() {                               # has_gpu <constructeur>
 }
 NVIDIA=0x10de INTEL=0x8086 AMD=0x1002
 has_gpu $NVIDIA && PACKAGES+=(nvidia-open nvidia-utils nvidia-prime lib32-nvidia-utils)
+has_gpu $NVIDIA && APPS+=(nvidia-settings nvidia-container-toolkit)
 has_gpu $INTEL  && PACKAGES+=(vulkan-intel lib32-vulkan-intel)
 has_gpu $AMD    && PACKAGES+=(vulkan-radeon lib32-vulkan-radeon)
+# Son des portables Intel récents.
+has_gpu $INTEL  && PACKAGES+=(sof-firmware)
+# Portable MSI : ventilateurs, seuil de charge. DroidCam et msi-ec compilent un module du noyau.
+APPS+=(linux-headers)
+grep -qs '^Micro-Star' /sys/class/dmi/id/sys_vendor && APPS+=(msi-ec-dkms-git mcontrolcenter-bin)
 
 ensure_yay() {
     command -v yay >/dev/null && return
@@ -104,19 +132,27 @@ enable_lib32() {
     info "Activation du dépôt [$repo] dans $conf"
     sudo cp "$conf" "$conf.bak"
     sudo sed -i "/^#\[$repo\]\$/,/^#Include/ s/^#//" "$conf"
-    sudo pacman -Syu || warn "Synchronisation des dépôts incomplète."
 }
 
 install_deps() {
     command -v pacman >/dev/null || { warn "pacman introuvable : installe les paquets à la main."; return; }
     enable_lib32
+    # Jamais de paquets récents sur un système en retard : Arch ne gère pas les mises à jour partielles.
+    sudo pacman -Syu || warn "Mise à jour du système incomplète."
     ensure_yay                                         # yay d'abord, tout le reste passe par lui
+    install_packages "${PACKAGES[@]}"
+    install_bun_lsp
+}
 
-    local todo=() entry name fallback need_go_gopls=0
-    for entry in "${PACKAGES[@]}"; do
+# Les paquets des dépôts d'un coup, ceux de l'AUR un par un : un qui casse n'empêche pas les autres.
+install_packages() {
+    local todo=() aur=() failed=() entry name fallback need_go_gopls=0
+    for entry in "$@"; do
         name="${entry%%|*}"; fallback="${entry##*|}"
         if pacman -Qq "$name" >/dev/null 2>&1 || pacman -Qq "$fallback" >/dev/null 2>&1; then
             continue                                   # déjà installé
+        elif [ "$name" = rust ] && command -v cargo >/dev/null; then
+            continue                                   # rustup déjà en place
         elif [ "$name" = bun ] && command -v bun >/dev/null; then
             continue
         elif [ "$name" = claude-code ] && command -v claude >/dev/null; then
@@ -132,26 +168,39 @@ install_deps() {
             continue                                   # thème déjà installé à la main
         elif [[ "$name" = otf-geist* ]] && fc-list : family 2>/dev/null | grep -i 'Geist' >/dev/null; then
             continue                                   # police déjà installée à la main
-        elif [ "$name" = "$fallback" ] || pacman -Si "$name" >/dev/null 2>&1; then
+        elif pacman -Si "$name" >/dev/null 2>&1; then
             todo+=("$name")
         else
-            todo+=("$fallback")                        # absent des dépôts : variante AUR
+            aur+=("$fallback")                         # absent des dépôts : AUR
         fi
     done
 
     if [ ${#todo[@]} -gt 0 ]; then
-        info "yay : ${todo[*]}"
-        yay -S --needed "${todo[@]}" || warn "Installation incomplète : on continue."
-    else
-        info "Tous les paquets sont déjà installés."
+        info "Dépôts : ${todo[*]}"
+        sudo pacman -S --needed "${todo[@]}" || warn "Installation incomplète : on continue."
     fi
+    for name in "${aur[@]}"; do
+        info "AUR : $name"
+        yay -S --needed --answerclean None --answerdiff None "$name" || failed+=("$name")
+    done
+    [ ${#failed[@]} -eq 0 ] || warn "Pas installés (relance le script pour réessayer) : ${failed[*]}"
 
     if [ "$need_go_gopls" = 1 ]; then
         info "Installation de gopls via go install"
         go install golang.org/x/tools/gopls@latest || warn "gopls non installé."
     fi
+}
 
-    install_bun_lsp
+install_apps() {
+    command -v yay >/dev/null || { warn "yay introuvable : applis non installées."; return 0; }
+    install_packages "${APPS[@]}"
+    if pacman -Qq droidcam >/dev/null 2>&1 && [ ! -e /etc/modprobe.d/droidcam.conf ]; then
+        # Sans ça, les navigateurs ne voient pas la caméra de DroidCam.
+        echo 'options v4l2loopback exclusive_caps=1 card_label=DroidCam' | sudo tee /etc/modprobe.d/droidcam.conf >/dev/null
+    fi
+    if has_systemd && pacman -Qq tailscale >/dev/null 2>&1; then
+        sudo systemctl enable --now tailscaled.service || warn "tailscaled non activé."
+    fi
 }
 
 # Serveurs LSP Vue 3 de Neovim : pas de node ici, bun les installe (dans ~/.bun)
@@ -226,6 +275,8 @@ setup_services() {
     has_systemd || { warn "Active bluetooth et power-profiles-daemon avec le système d'init de ta distribution."; return 0; }
     sudo systemctl enable --now bluetooth.service power-profiles-daemon.service \
         || warn "Bluetooth ou profils d'énergie non activés."
+    sudo systemctl enable fstrim.timer || warn "fstrim non activé."
+    systemctl --user enable --now ydotool.service || warn "ydotool non activé."
 }
 
 # ── Docker ───────────────────────────────────────────────────────────────────
@@ -353,26 +404,31 @@ install_links() {
     fi
 }
 
-# ── Dot (Quickshell, dépôt séparé) ───────────────────────────────────────────
-DOT_REPO="https://github.com/Vitrixxl/dot.git"
-install_dot() {
-    local dir="$HOME/.config/quickshell"
-    if [ -d "$dir/.git" ]; then
-        git -C "$dir" pull --ff-only --quiet || warn "Dot : version locale conservée."
-    elif [ -e "$dir" ]; then
-        warn "$dir existe déjà et ne vient pas du dépôt Dot : conservé, greeter non installé."
-        return 0
-    else
-        info "Dot : clonage dans $dir"
-        git clone --quiet "$DOT_REPO" "$dir"
-    fi
+# ── Dot (Rust, dépôt séparé) ─────────────────────────────────────────────────
+SRC="$HOME/.local/src"
 
-    if ! command -v greetd >/dev/null || ! command -v cage >/dev/null || ! command -v qs >/dev/null; then
-        warn "greetd, cage ou quickshell manquant : greeter non installé. Relance ce script une fois le paquet installé."
+fetch() {                                 # fetch <dépôt> : le clone dans ~/.local/src, ou le met à jour
+    local dir="$SRC/$1"
+    if [ -d "$dir/.git" ]; then
+        git -C "$dir" pull --ff-only --quiet || warn "$1 : version locale conservée."
+    else
+        info "$1 : clonage dans $dir"
+        mkdir -p "$SRC"
+        git clone --quiet "https://github.com/Vitrixxl/$1.git" "$dir"
+    fi
+}
+
+install_dot() {
+    fetch dot-rs || { warn "Dot non installé : clonage impossible."; return 0; }
+    info "Compilation de Dot (quelques minutes la première fois)"
+    "$SRC/dot-rs/install.sh" || { warn "Dot ne compile pas : bureau et greeter non installés."; return 0; }
+
+    if ! command -v greetd >/dev/null || ! command -v cage >/dev/null; then
+        warn "greetd ou cage manquant : greeter non installé. Relance ce script une fois le paquet installé."
         return 0
     fi
     info "Greeter Dot"
-    sudo "$dir/greeter/install.sh"
+    sudo "$SRC/dot-rs/greeter/install.sh" || { warn "Greeter non installé."; return 0; }
     if has_systemd; then
         # --force : prend la place de l'ancien gestionnaire de connexion. Sans --now : la session reste ouverte.
         sudo systemctl enable --force greetd.service || warn "greetd non activé."
@@ -382,9 +438,46 @@ install_dot() {
     fi
 }
 
+# ── Dépôts privés : dot-drop (le téléphone) et rdock (les conteneurs) ────────
+install_private() {
+    if ! gh auth status >/dev/null 2>&1; then
+        if [ -t 0 ] && command -v gh >/dev/null; then
+            local answer
+            read -rp "dot-drop et rdock sont dans des dépôts privés. Se connecter à GitHub maintenant ? [O/n] " answer || answer=n
+            case "$answer" in [nN]*) ;; *) gh auth login --hostname github.com --git-protocol https --web || true ;; esac
+        fi
+        gh auth status >/dev/null 2>&1 \
+            || { warn "Pas connecté à GitHub : dot-drop et rdock non installés. Plus tard : gh auth login, puis relance ce script."; return 0; }
+    fi
+    gh auth setup-git                                  # git clone passe par ce compte
+
+    if fetch dot-drop; then
+        "$SRC/dot-drop/setup.sh" || warn "dot-drop non installé."
+    else
+        warn "dot-drop : clonage impossible."
+    fi
+
+    if [ -e "$HOME/.local/bin/rdock" ] && [ ! -d "$SRC/rdock" ]; then
+        info "rdock : déjà installé depuis un autre dossier, conservé."
+    elif fetch rdock && (cd "$SRC/rdock" && cargo build --release --locked); then
+        local b
+        for b in rdock rdock-gui; do link "$SRC/rdock/target/release/$b" "$HOME/.local/bin/$b"; done
+        install -Dm644 "$SRC/rdock/rdock-gui/assets/rdock.svg" -t "$HOME/.local/share/icons/hicolor/scalable/apps"
+        sed "s|^Exec=|&$HOME/.local/bin/|" "$SRC/rdock/rdock-gui/assets/rdock.desktop" \
+            | install -Dm644 /dev/stdin "$HOME/.local/share/applications/rdock.desktop"
+        if has_systemd; then
+            "$HOME/.local/bin/rdock" serve --service on || warn "Socket de rdock non activé."
+        fi
+    else
+        warn "rdock non installé."
+    fi
+}
+
 [ "$do_deps"  = 1 ] && { install_deps; setup_audio; setup_network; setup_services; setup_docker; }
 [ "$do_links" = 1 ] && { install_links; setup_theme; }
 [ "$do_dot"   = 1 ] && install_dot
+[ "$do_private" = 1 ] && install_private
+[ "$do_deps$do_apps" = 11 ] && install_apps
 
 if [ "$do_deps" = 1 ] && has_gpu $NVIDIA; then
     info "NVIDIA : après la première installation du pilote, redémarre puis vérifie nvidia-smi."

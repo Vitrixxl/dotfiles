@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Screen → Claude Code → ~/screen-notes/notes.md (+ commandes dans le clipboard si besoin)
+# Usage : screen-claude [ctx|clean|kill]   (ctx = juste noter le contexte ; clean = effacer le contexte ; kill = tuer les claude -p)
+# Test : SCREEN_CLAUDE_SHOT=img.png SCREEN_CLAUDE_DIR=dossier → pas de capture/clipboard/notif, clip sur stdout
+set -uo pipefail
+dir=${SCREEN_CLAUDE_DIR:-~/screen-notes}; mkdir -p "$dir"; cd "$dir" || exit 1
+if [[ ${1:-} == kill ]]; then  # tue les screen-claude en cours et tous les `claude -p`
+  pkill -f 'bin/screen-claude( ctx)?$'; pkill -f '(^|/)claude -p( |$)'; rm -f .lock
+  notify-send -a screen-claude "💀 Claude arrêté" "Tous les claude -p ont été tués"; exit 0
+fi
+if [[ ${1:-} == clean ]]; then  # efface le contexte (garde une copie dans notes.prev.md)
+  [[ -s notes.md ]] && mv notes.md notes.prev.md; rm -f shot.png; : > notes.md
+  notify-send -a screen-claude "🧹 Contexte effacé" "notes.md vidé (copie : notes.prev.md)"; exit 0
+fi
+exec 9>"$dir/.lock"; flock -n 9 || { notify-send -a screen-claude "Déjà en cours…"; exit 0; }
+touch notes.md
+
+if [[ -n ${SCREEN_CLAUDE_SHOT:-} ]]; then
+  notify-send() { :; }; wl-copy() { :; }
+  cp "$SCREEN_CLAUDE_SHOT" shot.png || exit 1
+else
+  # Dot copie l'image en asynchrone : on vide le clipboard puis on attend l'image (max 3 s)
+  wl-copy --clear 9>&-; rm -f shot.png
+  dotsh ipc call shot take screen 9>&-
+  for _ in {1..30}; do wl-paste -t image/png > shot.png 2>/dev/null && [[ -s shot.png ]] && break; rm -f shot.png; sleep 0.1; done
+  [[ -s shot.png ]] || { notify-send -u critical -a screen-claude "Screenshot raté"; exit 1; }
+fi
+notify-send -a screen-claude -t 2000 "📸 Envoyé à Claude…"
+
+if [[ ${1:-} == ctx ]]; then
+  ask="(Capture pour le contexte uniquement : pas de commandes, rien d'autre.)"
+else
+  ask="puis, SEULEMENT si des commandes à coller me seraient vraiment utiles (prochaine étape de la tâche visible, ou correction d'une erreur visible) :
+<clip>
+commandes exactes, sans markdown
+</clip>
+Règles pour les commandes : elles seront collées telles quelles dans le terminal visible, donc adapte-les à ce terminal (bash, PowerShell, mysql>, psql, etc.) et à la machine/OS vus. Ne redonne pas les commandes déjà exécutées avec succès (visibles à l'écran ou dans notes.md). Pas de commentaires, pas de placeholders à remplacer, pas de commande interactive bloquante (éditeur, pager) : utilise des heredocs / tee / options non interactives. Une commande qui attend une saisie (mot de passe, confirmation) doit être la DERNIÈRE ligne du bloc (sinon les lignes suivantes partent dans l'invite) ; si le terminal attend justement un mot de passe visible à l'écran, le bloc contient uniquement ce mot de passe."
+fi
+
+out=$(timeout 300 claude -p --allowedTools "Read Edit Write" 9>&- <<<"Il y a une capture de mon écran dans ./shot.png et ton historique dans ./notes.md.
+1. Lis notes.md (contexte de ce que tu as vu avant), puis regarde shot.png.
+2. Ajoute à la FIN de notes.md une section '## $(date '+%F %T')' décrivant ce que tu vois (app, tâche en cours, erreurs, infos utiles). Ne réécris pas les anciennes sections.
+3. Réponds ensuite UNIQUEMENT avec :
+SUMMARY: <une phrase courte sur ce que tu vois / ce qui aide>
+$ask" 2>&1) || { notify-send -u critical -a screen-claude "Claude a échoué" "${out:0:200}"; exit 1; }
+
+summary=$(sed -n 's/^SUMMARY: *//p' <<<"$out" | head -1); summary=${summary:-${out:0:200}}
+[[ ${1:-} == ctx ]] && clip= || clip=$(sed -n '/<clip>/,/<\/clip>/{/<\/\?clip>/d;p}' <<<"$out")
+echo "SUMMARY: $summary"
+[[ -n $clip ]] && printf 'CLIP:\n%s\n' "$clip"
+if [[ -n $clip ]]; then
+  printf '%s' "$clip" | wl-copy 9>&-
+  notify-send -a screen-claude "📋 Commandes dans le clipboard" "${summary}\n\n${clip:0:300}"
+else
+  notify-send -a screen-claude "✅ Noté dans notes.md" "$summary"
+fi
