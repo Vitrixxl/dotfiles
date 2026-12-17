@@ -1,8 +1,10 @@
 set --export BUN_INSTALL "$HOME/.bun"
 set --export PATH $BUN_INSTALL/bin $PATH
-export PATH="$PATH:$(go env GOPATH)/bin"
+if command -q go
+    export PATH="$PATH:$(go env GOPATH)/bin"
+end
 export PATH="$HOME/.local/bin:$PATH"
-if status is-interactive
+if status is-interactive; and command -q fastfetch
     fastfetch
 end
 if status is-interactive; and test -f ~/dev/hour/main.ts

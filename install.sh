@@ -2,23 +2,23 @@
 # Installe les dépendances de ces dotfiles et pose les symlinks.
 # Cible : Arch Linux (fonctionne aussi sur Artix).
 #
-#   ./install.sh              tout faire
+#   ./install.sh              l'essentiel : Dot, le terminal, les agents de code, rdock, Rust, Bun, Chromium
+#   ./install.sh --full       en plus : applis, Neovim, Docker, Steam, le lien avec le téléphone (EXTRAS)
 #   ./install.sh --no-deps    ne pas installer de paquets
 #   ./install.sh --no-links   ne pas toucher aux symlinks
-#   ./install.sh --no-apps    seulement le bureau, sans les applis en plus (APPS)
 #   ./install.sh --no-dot     ne pas installer le bureau Dot
-#   ./install.sh --no-private ne pas installer dot-drop et rdock (dépôts privés)
+#   ./install.sh --no-private ne pas installer rdock (ni dot-drop), dépôts privés
 set -euo pipefail
 
 DOTFILES="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 BACKUP="$HOME/.dotfiles-backup/$(date +%Y%m%d-%H%M%S)"
-do_deps=1 do_links=1 do_apps=1 do_dot=1 do_private=1
+do_deps=1 do_links=1 do_full=0 do_dot=1 do_private=1
 
 for arg in "$@"; do
     case "$arg" in
         --no-deps)  do_deps=0 ;;
         --no-links) do_links=0 ;;
-        --no-apps)  do_apps=0 ;;
+        --full)     do_full=1 ;;
         --no-dot)   do_dot=0 ;;
         --no-private) do_private=0 ;;
         -h|--help)  sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
@@ -32,62 +32,57 @@ warn() { printf '\033[1;33m!!\033[0m %s\n' "$*" >&2; }
 # ── Paquets ──────────────────────────────────────────────────────────────────
 # yay est installé en premier, puis il installe tout (dépôts et AUR).
 # "a|b" : a s'il existe dans les dépôts (Arch), sinon b depuis l'AUR (Artix).
+# Rien ici que Dot, le terminal ou les outils de code n'utilisent : le reste va dans EXTRAS.
 PACKAGES=(
     # Connexion : greetd affiche le greeter de Dot dans cage
     greetd cage
-    # Session Hyprland
-    hyprland hyprlock hyprtoolkit xorg-xwayland dbus polkit
+    # Session Hyprland ; hyprlock dépanne depuis un TTY si le verrouillage de Dot plante
+    hyprland hyprlock xorg-xwayland dbus polkit
     # Portails : partage d'écran sous Hyprland et sélecteur de fichiers GTK
     xdg-desktop-portal xdg-desktop-portal-hyprland xdg-desktop-portal-gtk
     # Dot, le bureau : de quoi le compiler, ses polices et ce qu'il pilote
     rust pkgconf fontconfig libxkbcommon pam otf-geist otf-geist-mono
     networkmanager bluez bluez-utils upower power-profiles-daemon hyprsunset
-    grim slurp wl-clipboard cliphist wf-recorder xdg-terminal-exec xdg-user-dirs sound-theme-freedesktop
+    grim wl-clipboard cliphist wf-recorder libnotify xdg-utils xdg-terminal-exec xdg-user-dirs sound-theme-freedesktop
     # Ses fenêtres Packages (yay ; checkupdates vient de pacman-contrib), Files et Notes
     pacman-contrib python fd glib2
-    # Navigateur
-    brave-bin desktop-file-utils
-    # Terminal, shell, launcher, fichiers. Dot sert lui-même les notifications ;
-    # libnotify fournit notify-send et la bibliothèque qu'utilisent Electron et Brave.
-    foot fish fuzzel libnotify thunar btop fastfetch mpv
-    # Secret Service : les mots de passe des applis Electron
-    gnome-keyring
-    # Téléphone (dot-drop) : souris et clavier à distance (la règle uinput vient d'ydotool) ; rdock : le réseau
-    ydotool wtype openssl passt iproute2
-    # gh : se connecter à GitHub, pour les dépôts privés
-    github-cli openssh rsync
-    # Audio, touches média, luminosité
+    # Son, touches média, luminosité (pipewire-jack : sinon ffmpeg amène jack2)
     pipewire pipewire-audio pipewire-alsa pipewire-jack pipewire-pulse libpulse wireplumber playerctl brightnessctl
-    # jq : hypr-helper
-    jq
-    # Neovim : plugins (git), treesitter (tree-sitter-cli + gcc), LSP (ceux de Vue passent par bun)
-    neovim git gcc tree-sitter-cli ripgrep fd
-    go gopls "bun|bun-bin" "lua-language-server|lua-language-server-git"
-    # Conteneurs : moteur Docker, Compose et Buildx
-    docker docker-compose docker-buildx
-    # Agents de code : Claude Code, Codex CLI et T3 Code (AUR)
-    claude-code openai-codex-bin "t3code-bin|t3code-nightly-bin"
-    # Discord : Equibop (AUR)
-    "equibop|equibop-bin"
-    # Steam (dépôt lib32 sur Artix, multilib sur Arch)
-    steam
-    # Curseur Bibata Modern Classic (AUR), thème GTK adw-gtk3, icônes, polices
-    bibata-cursor-theme-bin adw-gtk-theme adwaita-icon-theme adwaita-fonts
-    noto-fonts noto-fonts-cjk noto-fonts-emoji ttf-dejavu ttf-liberation
+    # Terminal ; jq : hypr-helper, les raccourcis de fenêtres
+    foot fish fastfetch jq
+    # Agents de code : Claude Code, Codex CLI et T3 Code (AUR), qui garde ses mots de passe dans gnome-keyring
+    claude-code openai-codex-bin "t3code-bin|t3code-nightly-bin" gnome-keyring ripgrep
+    "bun|bun-bin"
+    # Navigateur : sans fenêtre pour les agents, normal pour se connecter aux comptes
+    chromium
+    # rdock : son réseau ; gh : son dépôt est privé
+    passt iproute2 git github-cli openssh
+    # Curseur Bibata Modern Classic (AUR), thème GTK du sélecteur de fichiers, polices
+    bibata-cursor-theme-bin adw-gtk-theme noto-fonts noto-fonts-emoji ttf-liberation
 )
 
-# Les applis : installées après le bureau, pour qu'aucune ne le bloque.
-APPS=(
+# Avec --full : installés après le bureau, pour qu'aucun ne le bloque.
+EXTRAS=(
     # Quotidien
-    spotify claude-desktop elecwhat-bin stremio-bin chromium
+    brave-bin desktop-file-utils spotify claude-desktop elecwhat-bin stremio-bin "equibop|equibop-bin"
+    # Steam (dépôt lib32 sur Artix, multilib sur Arch)
+    steam
     # Image, son, vidéo
-    gimp kdenlive audacity obs-studio droidcam droidcam-obs-plugin
+    mpv gimp kdenlive audacity obs-studio droidcam droidcam-obs-plugin
     # Fichiers : miniatures, clés USB, iPhone, mots de passe, son
-    ffmpegthumbnailer tumbler ntfs-3g exfatprogs ifuse usbmuxd seahorse pavucontrol
+    thunar ffmpegthumbnailer tumbler ntfs-3g exfatprogs ifuse usbmuxd seahorse pavucontrol
+    # Polices : chinois, japonais, coréen
+    noto-fonts-cjk ttf-dejavu
+    # Téléphone (dot-drop) : souris et clavier à distance (la règle uinput vient d'ydotool)
+    ydotool wtype openssl
     # Réseau et terminal
-    tailscale cloudflared nmap tmux vim ncdu dust kiri
+    tailscale cloudflared nmap tmux vim ncdu dust kiri btop fuzzel slurp rsync
+    # Neovim : treesitter (tree-sitter-cli + gcc), LSP (ceux de Vue passent par bun)
+    neovim gcc tree-sitter-cli go gopls "lua-language-server|lua-language-server-git"
     # Développement
     dotnet-sdk zig musl rust-musl rust-aarch64-musl rust-wasm webkit2gtk-4.1 python-gobject
+    # Conteneurs : Docker, en plus de rdock
+    docker docker-compose docker-buildx
 )
 
 # Pilotes selon les cartes graphiques du PC (constructeur PCI des classes 0x03…).
@@ -100,15 +95,15 @@ has_gpu() {                               # has_gpu <constructeur>
     return 1
 }
 NVIDIA=0x10de INTEL=0x8086 AMD=0x1002
-has_gpu $NVIDIA && PACKAGES+=(nvidia-open nvidia-utils nvidia-prime lib32-nvidia-utils)
-has_gpu $NVIDIA && APPS+=(nvidia-settings nvidia-container-toolkit)
-has_gpu $INTEL  && PACKAGES+=(vulkan-intel lib32-vulkan-intel)
-has_gpu $AMD    && PACKAGES+=(vulkan-radeon lib32-vulkan-radeon)
+has_gpu $NVIDIA && PACKAGES+=(nvidia-open nvidia-utils)
+has_gpu $NVIDIA && EXTRAS+=(nvidia-prime lib32-nvidia-utils nvidia-settings nvidia-container-toolkit)
+has_gpu $INTEL  && PACKAGES+=(vulkan-intel) && EXTRAS+=(lib32-vulkan-intel)
+has_gpu $AMD    && PACKAGES+=(vulkan-radeon) && EXTRAS+=(lib32-vulkan-radeon)
 # Son des portables Intel récents.
 has_gpu $INTEL  && PACKAGES+=(sof-firmware)
 # Portable MSI : ventilateurs, seuil de charge. DroidCam et msi-ec compilent un module du noyau.
-APPS+=(linux-headers)
-grep -qs '^Micro-Star' /sys/class/dmi/id/sys_vendor && APPS+=(msi-ec-dkms-git mcontrolcenter-bin)
+EXTRAS+=(linux-headers)
+grep -qs '^Micro-Star' /sys/class/dmi/id/sys_vendor && EXTRAS+=(msi-ec-dkms-git mcontrolcenter-bin)
 
 ensure_yay() {
     command -v yay >/dev/null && return
@@ -136,12 +131,11 @@ enable_lib32() {
 
 install_deps() {
     command -v pacman >/dev/null || { warn "pacman introuvable : installe les paquets à la main."; return; }
-    enable_lib32
+    [ "$do_full" = 0 ] || enable_lib32
     # Jamais de paquets récents sur un système en retard : Arch ne gère pas les mises à jour partielles.
     sudo pacman -Syu || warn "Mise à jour du système incomplète."
     ensure_yay                                         # yay d'abord, tout le reste passe par lui
     install_packages "${PACKAGES[@]}"
-    install_bun_lsp
 }
 
 # Les paquets des dépôts d'un coup, ceux de l'AUR un par un : un qui casse n'empêche pas les autres.
@@ -191,9 +185,14 @@ install_packages() {
     fi
 }
 
-install_apps() {
-    command -v yay >/dev/null || { warn "yay introuvable : applis non installées."; return 0; }
-    install_packages "${APPS[@]}"
+install_extras() {
+    command -v yay >/dev/null || { warn "yay introuvable : extras non installés."; return 0; }
+    install_packages "${EXTRAS[@]}"
+    install_bun_lsp
+    setup_docker
+    if has_systemd && pacman -Qq ydotool >/dev/null 2>&1; then
+        systemctl --user enable --now ydotool.service || warn "ydotool non activé."
+    fi
     if pacman -Qq droidcam >/dev/null 2>&1 && [ ! -e /etc/modprobe.d/droidcam.conf ]; then
         # Sans ça, les navigateurs ne voient pas la caméra de DroidCam.
         echo 'options v4l2loopback exclusive_caps=1 card_label=DroidCam' | sudo tee /etc/modprobe.d/droidcam.conf >/dev/null
@@ -276,7 +275,6 @@ setup_services() {
     sudo systemctl enable --now bluetooth.service power-profiles-daemon.service \
         || warn "Bluetooth ou profils d'énergie non activés."
     sudo systemctl enable fstrim.timer || warn "fstrim non activé."
-    systemctl --user enable --now ydotool.service || warn "ydotool non activé."
 }
 
 # ── Docker ───────────────────────────────────────────────────────────────────
@@ -358,6 +356,17 @@ remove_stale_links() {
     done
 }
 
+# Les réglages d'une appli d'EXTRAS ne sont liés que si elle est là, ou va l'être.
+wanted() {                                # wanted <nom dans config/ ou bin/>
+    [ "$do_full" = 1 ] && return 0
+    case "$1" in
+        btop|fuzzel|nvim) command -v "$1" >/dev/null ;;
+        Thunar)           command -v thunar >/dev/null ;;
+        brave)            [ -d /opt/brave-bin ] ;;
+        niri-record)      command -v niri >/dev/null ;;
+    esac
+}
+
 install_links() {
     local d
     remove_stale_links
@@ -388,14 +397,16 @@ install_links() {
             info "Hyprland : fichiers locaux conservés, aucun lien vers le dépôt."
             continue
         fi
+        wanted "$(basename "$d")" || continue
         link "$d" "$HOME/.config/$(basename "$d")"
     done
     for d in "$DOTFILES"/bin/*; do
+        wanted "$(basename "$d")" || continue
         link "$d" "$HOME/.local/bin/$(basename "$d")"
     done
     for d in "$DOTFILES"/applications/*.desktop; do
         # Ce lanceur passe par prime-run : sans carte NVIDIA, celui du paquet suffit.
-        [ "$(basename "$d")" = brave-browser.desktop ] && ! has_gpu $NVIDIA && continue
+        [ "$(basename "$d")" = brave-browser.desktop ] && ! { has_gpu $NVIDIA && wanted brave; } && continue
         link "$d" "$HOME/.local/share/applications/$(basename "$d")"
     done
     if command -v update-desktop-database >/dev/null; then
@@ -438,20 +449,22 @@ install_dot() {
     fi
 }
 
-# ── Dépôts privés : dot-drop (le téléphone) et rdock (les conteneurs) ────────
+# ── Dépôts privés : rdock (les conteneurs) et, avec --full, dot-drop (le téléphone) ──
 install_private() {
     if ! gh auth status >/dev/null 2>&1; then
         if [ -t 0 ] && command -v gh >/dev/null; then
             local answer
-            read -rp "dot-drop et rdock sont dans des dépôts privés. Se connecter à GitHub maintenant ? [O/n] " answer || answer=n
+            read -rp "rdock est dans un dépôt privé. Se connecter à GitHub maintenant ? [O/n] " answer || answer=n
             case "$answer" in [nN]*) ;; *) gh auth login --hostname github.com --git-protocol https --web || true ;; esac
         fi
         gh auth status >/dev/null 2>&1 \
-            || { warn "Pas connecté à GitHub : dot-drop et rdock non installés. Plus tard : gh auth login, puis relance ce script."; return 0; }
+            || { warn "Pas connecté à GitHub : rdock non installé. Plus tard : gh auth login, puis relance ce script."; return 0; }
     fi
     gh auth setup-git                                  # git clone passe par ce compte
 
-    if fetch dot-drop; then
+    if [ "$do_full" = 0 ]; then
+        :
+    elif fetch dot-drop; then
         "$SRC/dot-drop/setup.sh" || warn "dot-drop non installé."
     else
         warn "dot-drop : clonage impossible."
@@ -473,11 +486,11 @@ install_private() {
     fi
 }
 
-[ "$do_deps"  = 1 ] && { install_deps; setup_audio; setup_network; setup_services; setup_docker; }
+[ "$do_deps"  = 1 ] && { install_deps; setup_audio; setup_network; setup_services; }
 [ "$do_links" = 1 ] && { install_links; setup_theme; }
 [ "$do_dot"   = 1 ] && install_dot
 [ "$do_private" = 1 ] && install_private
-[ "$do_deps$do_apps" = 11 ] && install_apps
+[ "$do_deps$do_full" = 11 ] && install_extras
 
 if [ "$do_deps" = 1 ] && has_gpu $NVIDIA; then
     info "NVIDIA : après la première installation du pilote, redémarre puis vérifie nvidia-smi."
@@ -492,4 +505,5 @@ case "$(getent passwd "$USER" | cut -d: -f7)" in
            sudo chsh -s "$(command -v fish)" "$USER" || warn "Shell de login inchangé : chsh -s /usr/bin/fish"
        fi ;;
 esac
-info "Terminé : redémarre pour arriver sur Dot. Les plugins Neovim s'installent au premier lancement de nvim."
+info "Terminé : redémarre pour arriver sur Dot."
+[ "$do_full" = 1 ] || info "Les applis en plus, quand tu veux : $DOTFILES/install.sh --full"

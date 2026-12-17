@@ -14,7 +14,7 @@ sudo pacman -Syu --needed git && git clone https://github.com/Vitrixxl/dotfiles.
 Il faut rester à côté : le script demande le mot de passe sudo, des confirmations, et la connexion à GitHub.
 Ensuite, redémarre : le PC s'ouvre sur le greeter de Dot, puis sur le bureau.
 
-Le script cible Arch Linux et fonctionne aussi sur Artix. Il installe `yay`, puis toutes les dépendances avec `yay`,
+Le script cible Arch Linux et fonctionne aussi sur Artix. Il installe `yay`, puis les paquets,
 dont les pilotes graphiques du PC (NVIDIA, Intel ou AMD). Il pose ensuite les symlinks, puis clone
 [Dot](https://github.com/Vitrixxl/dot-rs), le bureau, dans `~/.local/src/dot-rs` et le compile. Les liens qui pointent
 vers des fichiers retirés du dépôt sont supprimés. Un fichier déjà présent est déplacé dans `~/.dotfiles-backup/`,
@@ -36,31 +36,33 @@ systemctl --user restart xdg-desktop-portal-hyprland
 systemctl --user restart xdg-desktop-portal
 ```
 
-Le script installe aussi Docker, Compose et Buildx, crée le groupe `docker` si nécessaire
-et y ajoute ton utilisateur. Avec systemd, il active et démarre Docker et containerd.
-Déconnecte-toi puis reconnecte-toi après l'installation pour utiliser Docker sans `sudo`.
-Sur Artix, le service Docker doit être activé avec le système d'init utilisé.
+### Ce qui est installé
 
-Il installe aussi Claude Code, Codex CLI (`openai-codex-bin`) et T3 Code (`t3code-bin`) depuis l'AUR.
-Claude Code et Codex sont ignorés si `claude` ou `codex` sont déjà présents (installeur natif).
+Le minimum, sans applis (listes `PACKAGES` et `EXTRAS` d'`install.sh`) :
 
-Pour Steam, le script active le dépôt 32 bits dans `/etc/pacman.conf` s'il est commenté :
-`[lib32]` sur Artix, `[multilib]` sur Arch (sauvegarde dans `/etc/pacman.conf.bak`,
-puis `pacman -Syu`). Il installe ensuite `steam` et le pilote 32 bits de la carte graphique.
+- Dot et la session Hyprland, avec ce qu'ils pilotent (Wi-Fi, Bluetooth, son, captures) et les pilotes graphiques ;
+- le terminal : foot et fish ;
+- Claude Code, Codex CLI (`openai-codex-bin`) et T3 Code, depuis l'AUR. Claude Code et Codex sont ignorés si `claude` ou
+  `codex` sont déjà présents (installeur natif) ;
+- Rust, Bun, git, gh ;
+- rdock pour les conteneurs, depuis un dépôt privé : le script propose la connexion à GitHub (`gh auth login`) et le saute sans elle ;
+- Chromium, sans fenêtre pour les agents (`chromium --headless`) et normal pour se connecter aux comptes.
 
-Avec une connexion à GitHub (`gh auth login`, proposée pendant l'installation), il installe aussi deux dépôts privés :
-dot-drop (partage, notes et télécommande avec le téléphone) et rdock (conteneurs). Sans elle, il les saute.
+`./install.sh --full`, tout de suite ou plus tard, ajoute le reste : Brave, Spotify, Equibop, Steam, Neovim et ses serveurs
+de langage, Docker, Tailscale, les applis d'image et de vidéo, et dot-drop (partage, notes et télécommande avec le téléphone,
+dépôt privé). Pour Steam, il active le dépôt 32 bits de `/etc/pacman.conf` (`[lib32]` sur Artix, `[multilib]` sur Arch, sauvegarde
+dans `/etc/pacman.conf.bak`). Pour Docker, il active le service et ajoute ton utilisateur au groupe `docker` : se reconnecter ensuite.
+Un paquet AUR qui ne s'installe pas est signalé et ne bloque pas les autres.
 
-Les applis du quotidien (la liste `APPS` d'`install.sh`) viennent en dernier. Un paquet AUR qui ne s'installe pas est
-signalé à la fin de sa liste et ne bloque pas les autres.
+Relancer le script sans `--full` ne désinstalle rien.
 
-Options : `--no-deps`, `--no-links`, `--no-apps`, `--no-dot`, `--no-private`.
+Options : `--full`, `--no-deps`, `--no-links`, `--no-dot`, `--no-private`.
 
 ### À copier soi-même
 
 Rien de personnel n'est dans ce dépôt public. Depuis l'ancien PC, selon les besoins :
 
-- `~/.local/share/dot-drop` : l'identité du PC pour le téléphone, **avant** l'installation ; sinon il faut réinstaller les apps du téléphone.
+- Avec `--full`, `~/.local/share/dot-drop` : l'identité du PC pour le téléphone, **avant** l'installation ; sinon il faut réinstaller les apps du téléphone.
 - `~/Documents/Notes`, `~/Wallpapers`, `~/.local/state/dot/home.json` (la disposition de l'accueil).
 - `~/.ssh` ; les comptes (Brave, Spotify, Claude, `tailscale up`…) se reconnectent à la main.
 
@@ -93,7 +95,7 @@ Curseur : Bibata Modern Classic (AUR `bibata-cursor-theme-bin`), appliqué à Hy
 
 ## Brave et rendu 3D NVIDIA
 
-Avec une carte NVIDIA, le script installe `nvidia-open`, `nvidia-utils` et `nvidia-prime`. `nvidia-open` va avec le
+Avec une carte NVIDIA, le script installe `nvidia-open` et `nvidia-utils` ; Brave et `nvidia-prime` viennent avec `--full`. `nvidia-open` va avec le
 noyau Arch standard `linux` ; pour un autre noyau, adapter la liste. Après la première installation du pilote,
 redémarrer puis vérifier `nvidia-smi`.
 
