@@ -110,6 +110,8 @@ hl.on("hyprland.start", function()
     -- Afficher le shell immédiatement ; les services se chargent en arrière-plan.
     -- Shell Dot, relancé s'il s'arrête : îlot, fond, notifications, verrouillage, captures.
     hl.exec_cmd("~/.local/bin/dot-shell")
+    -- La vue d'ensemble en plugin Hyprland, recompilée si Hyprland a changé de version.
+    hl.exec_cmd("~/.local/src/dot-rs/hypr/load.sh")
     -- Reçoit les partages du téléphone, sur le PC où c'est installé.
     hl.exec_cmd("systemctl --user cat dot-drop >/dev/null 2>&1 && systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE && systemctl --user restart dot-drop")
     -- Historique du presse-papiers pour Super+Shift+V.
@@ -140,8 +142,14 @@ hl.device({ name = "dot-remote-1", accel_profile = "flat", sensitivity = 0 })
 -- Gestes touchpad : balayage horizontal à 3 doigts = changer de workspace
 hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
 -- Vue d'ensemble Dot : 3 doigts vers le haut l'ouvrent, vers le bas la ferment.
-hl.gesture({ fingers = 3, direction = "up", action = function() hl.exec_cmd("dotsh ipc call overview open") end })
-hl.gesture({ fingers = 3, direction = "down", action = function() hl.exec_cmd("dotsh ipc call overview close") end })
+-- La vue d'ensemble : le plugin de Dot (vignettes vivantes de chaque bureau), sinon celle de dotsh.
+local function overview(what)
+    return function()
+        if hl.plugin.dot then hl.plugin.dot.overview(what) else hl.exec_cmd("dotsh ipc call overview " .. what) end
+    end
+end
+hl.gesture({ fingers = 3, direction = "up", action = overview("open") })
+hl.gesture({ fingers = 3, direction = "down", action = overview("close") })
 
 -- ── Apparence : espacements légers et coins arrondis ───────────────────────
 hl.config({
@@ -264,8 +272,7 @@ hl.bind("XF86MonBrightnessDown", run("dotsh ipc call brightness down"), lockrep)
 
 -- Fenêtres
 hl.bind(key(mod, "C"), hl.dsp.window.close())
-hl.bind(key(mod, "Tab"), run("dotsh ipc call overview toggle"))
--- hl.bind(key(mod, "O"), hl.dsp.layout("overview:toggle"))   -- nécessite le plugin hyprexpo
+hl.bind(key(mod, "Tab"), overview("toggle"))
 
 -- Focus (niri : gauche/droite = colonnes, haut/bas = fenêtres de la colonne)
 directions(function(k, dir) hl.bind(key(mod, k), hl.dsp.focus({ direction = dir })) end)
